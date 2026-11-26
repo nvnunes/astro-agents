@@ -22,12 +22,15 @@ runtime format.
 
 ### Prepare An Evaluation
 
-Create a skill snapshot in a new destination:
+Create a directory for the evaluation and save the skill snapshot there. Use
+the same `eval_dir` for the fixture, sequence, and trial outputs below.
 
 ```bash
+eval_dir=$(mktemp -d tmp/experiments/behavior-eval.XXXXXX)
+
 ./.conda/bin/python scripts/agent_behavior_eval.py snapshot \
   --source skills/research-logging \
-  --destination tmp/experiments/agent-eval/snapshots/baseline/research-logging
+  --destination "$eval_dir/snapshots/baseline/research-logging"
 ```
 
 Define the turns in JSON. Prompt paths are relative to the sequence file, and
@@ -48,13 +51,13 @@ reasoning effort explicitly:
 
 ```bash
 ./.conda/bin/python scripts/agent_behavior_eval.py sequence \
-  --template tmp/experiments/agent-eval/fixture-template \
-  --workspace tmp/experiments/agent-eval/trials/baseline-01/workspace \
-  --snapshot-root tmp/experiments/agent-eval/snapshots/baseline/research-logging \
+  --template "$eval_dir/fixture-template" \
+  --workspace "$eval_dir/trials/baseline-01/workspace" \
+  --snapshot-root "$eval_dir/snapshots/baseline/research-logging" \
   --skill-name research-logging \
   --disable-skill "$PWD/skills/research-logging/SKILL.md" \
-  --sequence-file tmp/experiments/agent-eval/sequence.json \
-  --output-dir tmp/experiments/agent-eval/trials/baseline-01/artifacts \
+  --sequence-file "$eval_dir/sequence.json" \
+  --output-dir "$eval_dir/trials/baseline-01/artifacts" \
   --model gpt-5.6-terra \
   --reasoning-effort medium
 ```
@@ -82,8 +85,8 @@ Produce a generic, scorer-ready summary with:
 
 ```bash
 ./.conda/bin/python scripts/agent_behavior_eval.py inspect \
-  --artifacts tmp/experiments/agent-eval/trials/baseline-01/artifacts \
-  --output tmp/experiments/agent-eval/trials/baseline-01/inspection.json
+  --artifacts "$eval_dir/trials/baseline-01/artifacts" \
+  --output "$eval_dir/trials/baseline-01/inspection.json"
 ```
 
 The inspection reports actual peak input tokens, the observed model context

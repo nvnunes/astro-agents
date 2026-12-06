@@ -11,7 +11,13 @@ from typing import Any, Mapping, NoReturn, cast
 
 from research_log_data import DataContractError, Fingerprint, parse_fingerprint
 
-from .entry_materials import ENTRY_MATERIAL_DIRECTORY_NAMES, is_entry_material_path
+from .entry_materials import (
+    ENTRY_MATERIAL_DIRECTORY_NAMES,
+    EntryMaterialPathError,
+    is_entry_material_path,
+    linked_project_material_path,
+    validate_local_path_symlinks,
+)
 from .errors import MechanicalContractError
 from .file_publication import atomic_replace_text, install_path
 from .json_codec import V2JsonError, decode_json
@@ -195,12 +201,14 @@ def portable_output_path(
     entry_key = _entry_output_key(raw, lexical=lexical, root=root)
     if entry_key is not None:
         return entry_key
+    if authored and not project_declared:
+        _invalid("output", {"path": raw, "reason": "outside_entry"})
     return _project_output_key(
         raw,
         lexical=lexical,
+        root=root,
         project=project,
         project_declared=project_declared,
-        authored=authored,
     )
 
 
@@ -315,19 +323,23 @@ def _project_output_key(
     raw: str,
     *,
     lexical: Path,
+    root: Path,
     project: Path,
     project_declared: bool,
-    authored: bool,
 ) -> str:
-    """Return a portable project key after enforcing both project boundaries."""
+    """Return a project key, including uniquely linked research-log storage."""
 
-    if authored and not project_declared:
-        _invalid("output", {"path": raw, "reason": "outside_entry"})
     canonical = lexical.resolve()
     try:
         canonical_relative = canonical.relative_to(project)
     except ValueError:
-        _invalid("output", {"path": raw, "reason": "outside_project"})
+        return _linked_project_output_key(
+            raw,
+            lexical=lexical,
+            root=root,
+            project=project,
+            project_declared=project_declared,
+        )
     if project_declared:
         project_relative = lexical.absolute().relative_to(project)
         if project_relative != canonical_relative:
@@ -337,6 +349,27 @@ def _project_output_key(
     if not project_relative.parts:
         _invalid("output", {"path": raw, "reason": "project_root"})
     return PROJECT_OUTPUT_PREFIX + PurePosixPath(*project_relative.parts).as_posix()
+
+
+def _linked_project_output_key(
+    raw: str,
+    *,
+    lexical: Path,
+    root: Path,
+    project: Path,
+    project_declared: bool,
+) -> str:
+    """Require a verified material link before accepting external storage."""
+
+    try:
+        alias = linked_project_material_path(lexical.resolve(), root, project)
+        if alias is None:
+            _invalid("output", {"path": raw, "reason": "outside_project"})
+        if project_declared and lexical.absolute() != alias:
+            validate_local_path_symlinks(lexical, root)
+    except EntryMaterialPathError as error:
+        _invalid("output", {"path": raw, "reason": error.reason})
+    return PROJECT_OUTPUT_PREFIX + alias.relative_to(project).as_posix()
 
 
 def output_target_path(

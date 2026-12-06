@@ -133,6 +133,42 @@ def uses_maintained_entry_material_link(path: Path) -> bool:
     )
 
 
+def linked_project_material_path(
+    canonical: Path, entry_root: Path, project_root: Path
+) -> Path | None:
+    """Recover a unique project locator through this log's material-root links.
+
+    Inspect only sibling entry metadata, never material contents or other logs.
+    Preserve a material link's project-local storage spelling across relocation;
+    an absolute external link instead uses the maintained entry's logical root.
+    Nested material symlinks and ambiguous project locators remain invalid.
+    """
+
+    entries = entry_root.parent
+    if entries.name != "entries" or entries.is_symlink() or not entries.is_dir():
+        return None
+    aliases: set[Path] = set()
+    for entry in entries.iterdir():
+        for name in ENTRY_MATERIAL_DIRECTORY_NAMES:
+            link = entry / name
+            if not link.is_symlink() or not _is_maintained_entry_material_link(link):
+                continue
+            try:
+                member = canonical.relative_to(link.resolve())
+            except ValueError:
+                continue
+            validate_entry_path_symlinks(link / member, entry)
+            storage = Path(os.path.abspath(link.parent / os.readlink(link)))
+            if not storage.is_relative_to(project_root):
+                storage = link
+            alias = storage / member
+            if alias.is_relative_to(project_root):
+                aliases.add(alias)
+    if len(aliases) > 1:
+        raise EntryMaterialPathError(canonical, "ambiguous_material_alias")
+    return next(iter(aliases), None)
+
+
 def is_entry_material_path(path: Path, entry_root: Path) -> bool:
     """Return whether a lexical path belongs to entry-local data or images."""
 

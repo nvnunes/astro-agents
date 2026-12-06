@@ -484,7 +484,8 @@ def _capture_paths(
     result: dict[str, Path] = {}
     for option, raw in captures.items():
         named = input_token_parts(raw) is not None
-        raw = resolve_output_arg(raw, root, log, data)
+        if named:
+            raw = resolve_output_arg(raw, root, log, data)
         key = portable_output_path(
             raw,
             entry_root=entry,

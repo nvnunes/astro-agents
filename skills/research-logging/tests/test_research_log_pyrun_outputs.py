@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 import tempfile
 from pathlib import Path
 from typing import Mapping
@@ -46,6 +47,100 @@ def _update_outputs(
 
 
 class PyrunOutputsContractTests(unittest.TestCase):
+    def test_direct_external_material_link_is_supported_without_other_escapes(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            project = root / "project"
+            log = project / "docs/study"
+            source = log / "entries/2030-01-01-e003-source"
+            owner = log / "entries/2030-01-01-e008-owner"
+            source.mkdir(parents=True)
+            owner.mkdir()
+            (project / "docs/study.md").write_text("# Study\n")
+            external = root / "Data/images"
+            write(external / "plots/result.svg", "plot\n")
+            (owner / "images").symlink_to(external, target_is_directory=True)
+            key = (
+                "<project>/" + (owner / "images/plots").relative_to(project).as_posix()
+            )
+            self.assertEqual(
+                portable_output_path(
+                    external / "plots", entry_root=source, project_root=project
+                ),
+                key,
+            )
+            self.assertEqual(
+                output_target_path(
+                    key, entry_root=source, project_root=project, authored=True
+                ).resolve(),
+                external / "plots",
+            )
+            (external / "nested").symlink_to(
+                external / "plots", target_is_directory=True
+            )
+            (project / "escape").symlink_to(external, target_is_directory=True)
+            invalid = (
+                external / "plots/result.svg",
+                key.replace("/plots", "/nested") + "/result.svg",
+                "<project>/escape/plots/result.svg",
+            )
+            for value in invalid:
+                with self.subTest(value=value), self.assertRaises(PyrunOutputsError):
+                    portable_output_path(
+                        value, entry_root=source, project_root=project, authored=True
+                    )
+            duplicate = log / "entries/2030-01-01-e009-duplicate"
+            duplicate.mkdir()
+            (duplicate / "images").symlink_to(external, target_is_directory=True)
+            with self.assertRaisesRegex(PyrunOutputsError, "ambiguous_material_alias"):
+                portable_output_path(
+                    external / "plots", entry_root=source, project_root=project
+                )
+            (duplicate / "images").unlink()
+            (owner / "images").unlink()
+            with self.assertRaisesRegex(PyrunOutputsError, "outside_project"):
+                portable_output_path(
+                    external / "plots", entry_root=source, project_root=project
+                )
+
+    def test_cross_entry_output_identity_survives_external_log_storage(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            project = root / "project"
+            log = project / "docs/study"
+            source = log / "entries/2030-01-01-e003-source"
+            owner = log / "entries/2030-01-01-e008-owner"
+            source.mkdir(parents=True)
+            owner.mkdir()
+            (project / "docs/study.md").write_text("# Study\n")
+            storage = project / "output/logs/study"
+            write(storage / "e008/data/result.csv", "value\n1\n")
+            (owner / "data").symlink_to(storage / "e008/data", target_is_directory=True)
+            expected = "<project>/output/logs/study/e008/data/result.csv"
+            target = owner / "data/result.csv"
+            self.assertEqual(
+                portable_output_path(target, entry_root=source, project_root=project),
+                expected,
+            )
+            external = root / "Data/study"
+            external.parent.mkdir()
+            shutil.move(storage, external)
+            storage.symlink_to(external, target_is_directory=True)
+            for value in (target, target.resolve(), expected):
+                with self.subTest(value=value):
+                    key = portable_output_path(
+                        value, entry_root=source, project_root=project
+                    )
+                    self.assertEqual(key, expected)
+                    self.assertEqual(
+                        output_target_path(
+                            key, entry_root=source, project_root=project
+                        ).resolve(),
+                        target.resolve(),
+                    )
+
     def test_module_exposes_only_the_caller_locked_update_path(self) -> None:
         self.assertFalse(hasattr(PYRUN_OUTPUTS, "update_pyrun_outputs"))
 

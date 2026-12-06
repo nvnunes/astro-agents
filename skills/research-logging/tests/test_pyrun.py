@@ -1880,6 +1880,55 @@ target.mkdir(parents=True)
             )
             self.assertEqual(record["recipe"]["parameters"], command[3:])
 
+    def test_cross_entry_external_storage_records_directory_and_capture(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            parent = Path(directory).resolve()
+            project = parent / "project"
+            project.mkdir()
+            root = make_repo(project)
+            entry = make_entry(root, with_data=False)
+            owner = entry.parent / "2030-01-01-e008-owner"
+            owner.mkdir()
+            external = parent / "Data/log/e008/data"
+            external.mkdir(parents=True)
+            storage = root / "output/logs/log"
+            storage.parent.mkdir(parents=True)
+            storage.symlink_to(external.parent.parent, target_is_directory=True)
+            (owner / "data").symlink_to(storage / "e008/data", target_is_directory=True)
+            (entry / "scripts/build_external.py").write_text(
+                "import argparse\nfrom pathlib import Path\n"
+                "p = argparse.ArgumentParser()\np.add_argument('--output-dir')\n"
+                "target = Path(p.parse_args().output_dir)\n"
+                "target.mkdir()\n(target / 'result.csv').write_text('value\\n1\\n')\n"
+                "print('completed')\n"
+            )
+            output = "<project>/output/logs/log/e008/data/results"
+            capture = "<project>/output/logs/log/e008/data/stdout.log"
+            result = run(
+                [
+                    sys.executable,
+                    str(PYRUN),
+                    "--capture-stdout",
+                    capture,
+                    "--",
+                    "scripts/build_external.py",
+                    "--output-dir",
+                    output,
+                ],
+                cwd=entry,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            record = execution_for_output(entry, output)
+            self.assertEqual(
+                record["recipe"]["outputs"], {output: "directory", capture: "file"}
+            )
+            self.assertFalse(record["requires_reproduction"])
+            self.assertEqual(set(record["observed"]["outputs"]), {output, capture})
+            self.assertEqual((external / "stdout.log").read_text(), "completed\n")
+            self.assertEqual(
+                (external / "results/result.csv").read_text(), "value\n1\n"
+            )
+
     def test_project_outputs_reject_nonportable_and_escaping_targets(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "repo"

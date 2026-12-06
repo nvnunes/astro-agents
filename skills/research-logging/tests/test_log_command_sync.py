@@ -72,6 +72,48 @@ def preserved_material(entry: Path) -> dict[Path, bytes]:
 
 
 class LogCommandSyncTests(unittest.TestCase):
+    def test_sync_registers_cross_entry_output_in_external_log_storage(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            project = root / "project"
+            project.mkdir()
+            logical, entry, _ = fixture(
+                project, './pyrun --cid build -- scripts/build.py --output "<result>"'
+            )
+            owner = entry.parent / "2030-01-01-e008-owner"
+            owner.mkdir()
+            (owner / "e008.md").write_text("# Owner\n")
+            summary = logical.parent / "study.md"
+            summary.write_text(
+                summary.read_text()
+                + f"- `2030-01-01` [Owner](study/entries/{owner.name}/e008.md)\n"
+            )
+            external = root / "Data/study/e008/data"
+            external.mkdir(parents=True)
+            storage = project / "output/logs/study"
+            storage.parent.mkdir(parents=True)
+            storage.symlink_to(external.parent.parent, target_is_directory=True)
+            (owner / "data").symlink_to(storage / "e008/data", target_is_directory=True)
+            generated = f"result=../{owner.name}/data/result.csv"
+            preview = sync(logical, "--add-generated", generated, "--dry-run")
+            self.assertEqual(preview.returncode, 0, preview.stderr)
+            self.assertFalse((entry / "pyrun.json").exists())
+            result = sync(logical, "--add-generated", generated)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            state = load_pyrun_state(
+                entry / "pyrun.json", entry_root=entry, project_root=project
+            )
+            execution = next(iter(state.commands["build"].executions.values()))
+            key = "<project>/output/logs/study/e008/data/result.csv"
+            self.assertEqual(execution.recipe.outputs, ((key, "file"),))
+            self.assertEqual(execution.recipe.parameters, ("--output", key))
+            self.assertTrue(execution.requires_reproduction)
+            self.assertFalse((external / "result.csv").exists())
+            before = (entry / "pyrun.json").read_bytes()
+            again = sync(logical)
+            self.assertEqual(again.returncode, 0, again.stderr)
+            self.assertEqual((entry / "pyrun.json").read_bytes(), before)
+
     def test_sync_preserves_unselected_shared_output_history(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()

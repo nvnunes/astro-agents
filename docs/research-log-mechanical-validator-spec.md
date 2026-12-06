@@ -2672,12 +2672,17 @@ projection is one Git repository input. Output kind comes from the stable
 target after successful execution. Captures remain file-only. The exact entry
 `data` and `images` roots remain invalid material targets.
 
-An output outside the owning entry must be authored as `<project>/...`. Its
-lexical and resolved target must be a non-root descendant of the current Git
-project. Raw absolute paths, parent traversal, malformed project paths, and
-symlink escapes are invalid. Entry-local `data/` and `images/` outputs retain
-their normalized entry-relative form. Static discovery and `pyrun` resolve the
-same canonical target and portable key.
+An output outside the owning entry must be authored as `<project>/...`, or
+through a generated declaration that resolves to that form. Its lexical locator
+must be a non-root descendant of the current Git project. A resolved target
+outside the project is supported when it maps uniquely through a maintained
+sibling entry's `data/` or `images/` link. Preserve that link's project-local
+storage spelling across relocation; a direct external link uses its logical
+entry-material path. Resolution inspects only sibling entry metadata, not
+material contents or unrelated logs. Raw absolute authored paths, parent
+traversal, malformed project paths, unsupported aliases, nested material links,
+and ambiguous storage mappings remain invalid. Entry-local outputs retain their
+normalized entry-relative form. Static discovery and `pyrun` share the same key.
 
 Role declarations are classification metadata. They are excluded from the
 persisted `parameters` vector and do not change output support when reordered

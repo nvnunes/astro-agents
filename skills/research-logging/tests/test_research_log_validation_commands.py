@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import importlib
 import re
+import shutil
 import subprocess
 import tempfile
 from dataclasses import replace
@@ -23,6 +24,7 @@ from validation.pyrun_state import (
     PYRUN_EXECUTION_CONTRACT,
     PYRUN_FILENAME,
     PYRUN_RUNNER,
+    CurrentExecution,
     ObservedExecution,
     PyrunCommand,
     PyrunExecution,
@@ -30,8 +32,10 @@ from validation.pyrun_state import (
     associate_exact_execution,
     compare_command,
     execution_id,
+    execution_output_owners,
     pending_execution,
     recipe_from_invocation,
+    resolve_execution_output,
 )
 
 COMMAND = importlib.import_module("validation.commands")
@@ -78,6 +82,76 @@ def _discover_exact(body: str, context: object) -> object:
 
 
 class CommandRoleTests(unittest.TestCase):
+    def test_named_cross_entry_output_keeps_recipe_and_owner_after_storage_move(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            project = root / "project"
+            context = _context(project)
+            (context.log_root.parent / "log.md").write_text("# Log\n")
+            owner = context.entry_root.parent / "2030-01-01-e008-owner"
+            owner.mkdir()
+            storage = project / "output/logs/log"
+            write(storage / "e008/data/result.csv", "value\n1\n")
+            (owner / "data").symlink_to(storage / "e008/data", target_is_directory=True)
+            resource = build_local_input(
+                "result",
+                "file",
+                f"../{owner.name}/data/result.csv",
+                entry_root=context.entry_root,
+            )
+            context = _context(project, (resource,))
+            command = './pyrun scripts/run.py --output "<result>"'
+            before = _discover(command, context)
+            self.assertFalse(before.failures)
+            recipe = recipe_from_invocation(
+                before.invocations[0],
+                entry_root=context.entry_root,
+                project_root=project,
+            )
+            execution = pending_execution(
+                CurrentExecution(execution_id(recipe), before.invocations[0], recipe)
+            )
+            state = PyrunFile(
+                context.entry_root / PYRUN_FILENAME,
+                context.entry_root,
+                {"test-command": PyrunCommand({execution_id(recipe): execution})},
+            )
+            external = root / "Data/log"
+            external.parent.mkdir()
+            shutil.move(storage, external)
+            storage.symlink_to(external, target_is_directory=True)
+            resource = build_local_input(
+                "result",
+                "file",
+                resource.location,
+                entry_root=context.entry_root,
+            )
+            context = _context(project, (resource,))
+            after = _discover(command, context)
+            self.assertFalse(after.failures)
+            invocation = after.invocations[0]
+            self.assertEqual(
+                recipe_from_invocation(
+                    invocation, entry_root=context.entry_root, project_root=project
+                ),
+                recipe,
+            )
+            association = associate_exact_execution(
+                state, invocation, project_root=project
+            )
+            self.assertIsNotNone(association)
+            resolved = resolve_execution_output(
+                invocation,
+                resource.canonical_target,
+                project_root=project,
+                association=association,
+                owners=execution_output_owners(state),
+            )
+            self.assertEqual(resolved.association, association)
+            self.assertEqual(resolved.key, recipe.outputs[0][0])
+
     def test_overlapping_named_inputs_match_declaration_recipe(self) -> None:
         """Directory expansion preserves separately declared member inputs."""
 

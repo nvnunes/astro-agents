@@ -20,6 +20,7 @@ from research_log_data import (
     observe_directory_tree,
     observe_file_content,
     observe_fingerprint,
+    parse_fingerprint,
     parse_resource_identity,
 )
 from validation.errors import MechanicalContractError
@@ -35,7 +36,7 @@ from .model import ActionError
 from .reproduction_comparison_context import ComparisonContext
 from .reproduction_execution import (
     ExecutionAttempt,
-    _fingerprint,
+    observe_output_fingerprint,
 )
 from .reproduction_invocation import (
     AcceptedInvocation,
@@ -403,7 +404,7 @@ def _retained_baseline_matches(
         recorded is not None
         and expected.exists()
         and not expected.is_symlink()
-        and _fingerprint(expected, kind) == recorded
+        and observe_output_fingerprint(expected, kind, recorded=recorded) == recorded
     )
 
 
@@ -1406,8 +1407,11 @@ def _require_recorded_output_current(
         raise ActionError(
             "reproduction.staging.output_changed", f"recorded output changed: {path}"
         )
-    current = _observed_fingerprint(path)
-    if regenerated is not None and current != regenerated:
+    if regenerated is None:
+        return
+    recorded = parse_fingerprint(regenerated, str(path), kind=kind)
+    current = observe_output_fingerprint(path, kind, recorded=recorded).as_dict()
+    if current != regenerated:
         raise ActionError(
             "reproduction.staging.output_changed", f"recorded output changed: {path}"
         )

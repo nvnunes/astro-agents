@@ -92,7 +92,7 @@ class ReproductionComparison:
 
 @dataclass(frozen=True)
 class Fingerprint:
-    """One local-resource material fingerprint."""
+    """One resource observation: a content fingerprint or directory-root check."""
 
     algorithm: str
     digest: str | None = None
@@ -102,6 +102,8 @@ class Fingerprint:
     def as_dict(self) -> dict[str, object]:
         """Return the canonical fingerprint object."""
 
+        if self.algorithm == "root":
+            return {"mode": "root"}
         value: dict[str, object] = {"algorithm": self.algorithm}
         if self.digest is not None:
             value["digest"] = self.digest
@@ -130,6 +132,8 @@ class ResourceIdentity:
     def as_dict(self) -> dict[str, object]:
         """Return the closed declaration representation."""
 
+        if self.algorithm == "root":
+            return {"mode": "root"}
         value: dict[str, object] = {"algorithm": self.algorithm}
         if self.commit is not None:
             value["commit"] = self.commit
@@ -143,11 +147,13 @@ class ResourceIdentity:
 def parse_fingerprint(
     value: object, subject: str, *, kind: object | None = None
 ) -> Fingerprint:
-    """Decode a retained execution observation, which always includes bytes."""
+    """Decode a content fingerprint or an explicit digest-free root observation."""
 
     if not isinstance(value, Mapping):
         _invalid(subject, {"fingerprint": value})
     value = cast(Mapping[str, Any], value)
+    if value == {"mode": "root"} and (kind is None or kind == "directory"):
+        return Fingerprint("root")
     algorithm = value.get("algorithm")
     if kind is None:
         kind = (
@@ -281,6 +287,8 @@ class InputResource:
 
         if self.kind == "git-repository":
             return f"{self.canonical_target}#{self.material_identity}"
+        if self.identity.algorithm == "root":
+            return f"{self.canonical_target}#root"
         return self.canonical_target
 
 
@@ -451,8 +459,7 @@ def _decode_data_file(
         present = {
             name
             for raw in raw_inputs
-            if isinstance(raw, Mapping)
-            and isinstance(name := raw.get("name"), str)
+            if isinstance(raw, Mapping) and isinstance(name := raw.get("name"), str)
         }
         missing = sorted(set(location_repairs) - present)
         if missing:
@@ -598,6 +605,28 @@ def build_local_input(
         entry_root.resolve(),
     )
     return provisional
+
+
+def build_root_directory(
+    name: str, location: str, *, entry_root: Path, origin: bool = False
+) -> InputResource:
+    """Declare a directory root without selecting or fingerprinting descendants.
+
+    Origin existence is enforced by the authoring operation; generated roots
+    may be declared before production. Observation checks accessibility and type.
+    """
+
+    return _decode_input(
+        {
+            "name": name,
+            "kind": "directory",
+            "location": location,
+            "origin": origin,
+            "identity": {"mode": "root"},
+        },
+        f"input:{name}",
+        entry_root.resolve(),
+    )
 
 
 def build_declared_generated(
@@ -1040,6 +1069,16 @@ def observe_fingerprint(resource: InputResource) -> FingerprintObservation:
         )
     if not path.is_dir():
         _target_missing(resource, "not_directory")
+    return _observe_directory_resource(resource, path)
+
+
+def _observe_directory_resource(
+    resource: InputResource, path: Path
+) -> FingerprintObservation:
+    """Apply the explicit root, selected-file, or complete directory policy."""
+
+    if resource.identity.algorithm == "root":
+        return observe_directory_root(path)
     if resource.identity.algorithm == "identity-files-sha256-v1":
         paths = identity_file_paths(resource)
         identity_entries: list[DirectoryFingerprintEntry] = []
@@ -1077,6 +1116,32 @@ def observe_fingerprint(resource: InputResource) -> FingerprintObservation:
     entries, digest, identity = _hash_directory(path)
     return FingerprintObservation(
         Fingerprint("directory-sha256-v1", digest=digest), entries, identity
+    )
+
+
+def observe_directory_root(path: Path) -> FingerprintObservation:
+    """Check a resolved directory's accessibility and type without reading members.
+
+    The digest-free observation says nothing about descendant membership or bytes.
+    Permitted storage links are resolved by the declaration or output-path owner.
+    """
+
+    if path.is_symlink() or not path.is_dir():
+        _fail(
+            "data.target.missing",
+            str(path),
+            {"reason": "not_directory"},
+            "Fingerprints",
+        )
+    if not os.access(path, os.R_OK | os.X_OK):
+        _fail(
+            "provenance.observation.unavailable",
+            str(path),
+            {"reason": "root_unreadable"},
+            "Fingerprints",
+        )
+    return FingerprintObservation(
+        Fingerprint("root"), cache_identity={"kind": "directory-root"}
     )
 
 
@@ -1408,8 +1473,8 @@ def _decode_input(
     value = cast(Mapping[str, Any], value)
     if set(value) == {"from_entry", "name"}:
         return _decode_reference(value, subject, entry_root, loading)
-    required = {"name", "kind", "location", "identity", "origin"}
-    if not required <= set(value) <= required | {"reproduction_comparison"}:
+    required = {"name", "kind", "location", "origin"}
+    if not required <= set(value) <= required | {"identity", "reproduction_comparison"}:
         _invalid(subject, {"fields": sorted(value)})
     name = _name(value.get("name"), subject)
     kind = value.get("kind")
@@ -1428,7 +1493,9 @@ def _decode_input(
     if kind == "git-repository" and not origin:
         _invalid(subject, {"kind": kind, "origin": origin})
     identity = parse_resource_identity(
-        value.get("identity"),
+        value["identity"]
+        if "identity" in value
+        else {"algorithm": "directory-sha256-v1" if kind == "directory" else "sha256"},
         subject,
         kind=kind,
     )
@@ -1646,21 +1713,15 @@ def _resource_identity(value: object, subject: str, kind: object) -> ResourceIde
     if not isinstance(value, Mapping):
         _invalid(subject, {"identity": value})
     value = cast(Mapping[str, Any], value)
+    if value == {"mode": "root"} and kind == "directory":
+        return ResourceIdentity("root")
     algorithm = value.get("algorithm")
     if algorithm == "identity-files-sha256-v1":
         return _identity_files_identity(value, subject, kind)
     if algorithm == "identity-patterns-sha256-v1":
         return _identity_pattern_identity(value, subject, kind)
     if algorithm == GIT_COMMIT_ALGORITHM:
-        commit = value.get("commit")
-        if (
-            set(value) != {"algorithm", "commit"}
-            or kind != "git-repository"
-            or not isinstance(commit, str)
-            or GIT_COMMIT_RE.fullmatch(commit) is None
-        ):
-            _invalid(subject, {"identity": dict(value), "kind": kind})
-        return ResourceIdentity(GIT_COMMIT_ALGORITHM, commit=commit)
+        return _git_resource_identity(value, subject, kind)
     if algorithm in {"sha256", "directory-sha256-v1"}:
         if set(value) != {"algorithm"}:
             _invalid(subject, {"identity": dict(value)})
@@ -1670,6 +1731,22 @@ def _resource_identity(value: object, subject: str, kind: object) -> ResourceIde
             _invalid(subject, {"identity": dict(value), "kind": kind})
         return ResourceIdentity(algorithm)
     _invalid(subject, {"identity": dict(value)})
+
+
+def _git_resource_identity(
+    value: Mapping[str, Any], subject: str, kind: object
+) -> ResourceIdentity:
+    """Require an exact Git commit declaration without live-checkout identity."""
+
+    commit = value.get("commit")
+    if (
+        set(value) != {"algorithm", "commit"}
+        or kind != "git-repository"
+        or not isinstance(commit, str)
+        or GIT_COMMIT_RE.fullmatch(commit) is None
+    ):
+        _invalid(subject, {"identity": dict(value), "kind": kind})
+    return ResourceIdentity(GIT_COMMIT_ALGORITHM, commit=commit)
 
 
 def _identity_files_identity(

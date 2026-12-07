@@ -657,7 +657,8 @@ def _add_data_update_parser(
     update.add_argument(
         "--identity",
         action="append",
-        help="replace directory identity: byte-complete, file:PATH, or pattern:GLOB",
+        help="replace directory identity: root, byte-complete, "
+        "file:PATH, or pattern:GLOB",
     )
     update.add_argument(
         "--reproduction-comparison",

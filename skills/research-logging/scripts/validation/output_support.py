@@ -84,7 +84,7 @@ def supported_execution_output_directories(
         if (
             resolved.association is not None
             and observation is not None
-            and observation.algorithm == "directory-sha256-v1"
+            and observation.algorithm in {"root", "directory-sha256-v1"}
         ):
             supported.append(collection.root)
     return tuple(supported)

@@ -496,7 +496,9 @@ def _snapshot_retained_baselines(
     for artifact, kind in invocation.execution.recipe.outputs:
         path = output_target_path(artifact, entry_root=entry.root, project_root=project)
         try:
-            current = observe_output_fingerprint(path, kind)
+            current = observe_output_fingerprint(
+                path, kind, recorded=recorded.get(artifact)
+            )
         except (OSError, ValueError) as error:
             raise ActionError(
                 "command.verify.baseline.unavailable", str(error)

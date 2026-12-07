@@ -34,7 +34,9 @@ from research_log_data import (
     DataContractError,
     DataFile,
     Fingerprint,
+    InputResource,
     ResolvedInputToken,
+    ResourceIdentity,
     compose_directory_fingerprint,
     input_token_parts,
     observe_directory_tree,
@@ -216,6 +218,7 @@ class _PreparedExecution:
     captures: Mapping[str, Path]
     stdout: Path
     stderr: Path
+    output_identities: Mapping[str, ResourceIdentity]
 
 
 @dataclass(frozen=True)
@@ -561,7 +564,9 @@ def execute_isolated_invocation(  # noqa: PLR0913
                     ActionError("scratch_cleanup_incomplete", str(error)),
                     cleanup_incomplete=True,
                 ) from error
-    outputs = _observe_available_outputs(prepared.output_paths, prepared.execution)
+    outputs = _observe_available_outputs(
+        prepared.output_paths, prepared.execution, prepared.output_identities
+    )
     state, code, message = _attempt_state(
         outcome, len(outputs), len(prepared.output_paths)
     )
@@ -827,7 +832,32 @@ def _prepare_execution(
         captures,
         stdout_path,
         stderr_path,
+        _declared_output_identities(accepted, workspace.source_project),
     )
+
+
+def _declared_output_identities(
+    accepted: AcceptedInvocation, project_root: Path
+) -> Mapping[str, ResourceIdentity]:
+    """Carry accepted declaration policies into run-local output observation."""
+
+    resources = (
+        {item.canonical_target: item for item in accepted.data.inputs}
+        if accepted.data
+        else {}
+    )
+    identities: dict[str, ResourceIdentity] = {}
+    for artifact, _kind in accepted.execution.recipe.outputs:
+        path = output_target_path(
+            artifact,
+            entry_root=accepted.entry_root,
+            project_root=project_root,
+            accepted=True,
+        ).resolve()
+        resource = resources.get(path.as_posix())
+        if resource is not None:
+            identities[artifact] = resource.identity
+    return identities
 
 
 def _run_prepared(
@@ -1356,7 +1386,9 @@ def _clear_outputs(paths: Iterable[Path]) -> None:
 
 
 def _observe_available_outputs(
-    paths: Mapping[str, Path], execution: PyrunExecution
+    paths: Mapping[str, Path],
+    execution: PyrunExecution,
+    identities: Mapping[str, ResourceIdentity] | None = None,
 ) -> tuple[Mapping[str, object], ...]:
     kinds = dict(execution.recipe.outputs)
     result: list[Mapping[str, object]] = []
@@ -1365,7 +1397,16 @@ def _observe_available_outputs(
         if path.is_symlink() or not path.exists():
             continue
         try:
-            fingerprint = _fingerprint(path, kind)
+            policy = (identities or {}).get(artifact)
+            if policy is not None:
+                resource = InputResource(
+                    artifact, kind, path.as_posix(), policy, False, path.as_posix()
+                )
+                fingerprint = observe_fingerprint(resource).fingerprint
+            else:
+                fingerprint = observe_output_fingerprint(
+                    path, kind, recorded=dict(execution.observed.outputs).get(artifact)
+                )
         except (OSError, ValueError):
             continue
         result.append({"artifact": artifact, "fingerprint": fingerprint.as_dict()})
@@ -1387,11 +1428,21 @@ def _fingerprint(path: Path, kind: str) -> Fingerprint:
     return compose_directory_fingerprint(tuple(entries))
 
 
-def observe_output_fingerprint(path: Path, kind: str) -> Fingerprint:
-    """Observe one declared output using the shared file/directory contract."""
+def observe_output_fingerprint(
+    path: Path, kind: str, *, recorded: Fingerprint | None = None
+) -> Fingerprint:
+    """Observe an output under its retained root or content identity policy."""
 
     if path.is_symlink() or not path.exists():
         raise OSError(f"declared output is unavailable: {path}")
+    if kind == "directory" and recorded is not None:
+        policy = ResourceIdentity(
+            recorded.algorithm, files=recorded.files, patterns=recorded.patterns
+        )
+        resource = InputResource(
+            "output", kind, path.as_posix(), policy, False, path.as_posix()
+        )
+        return observe_fingerprint(resource).fingerprint
     return _fingerprint(path, kind)
 
 

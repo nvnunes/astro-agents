@@ -182,7 +182,7 @@ def reached_managed_directory_inputs(
             or command.kind is not NodeKind.COMMAND
             or command.identity not in reached
             or collection.attributes.get("mechanism")
-            not in {"identity-files", "identity-patterns"}
+            not in {"root", "identity-files", "identity-patterns"}
             or collection.attributes.get("membership_observed") is False
         ):
             continue
@@ -210,7 +210,11 @@ def classify_research_graph_materials(
     inventory = _inventory(roots)
     connected.update(
         _directory_inventory_members(
-            inventory, reached_managed_directory_inputs(request.graph, trace)
+            inventory,
+            (
+                *reached_managed_directory_inputs(request.graph, trace),
+                *(bundle.root for bundle in bundles if bundle.root in connected),
+            ),
         )
     )
     graph = extend_graph_materials(

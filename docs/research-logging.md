@@ -670,6 +670,8 @@ missing declarations:
 
 File and directory variants make the intended kind explicit. Generated outputs
 can be declared before they exist, provided the command uniquely owns them.
+New directories explicitly use root identity (accessibility and type only);
+existing identities are preserved, with legacy omission meaning byte-complete.
 Repeated consistent assertions are accepted; known declarations may be omitted.
 A Git origin uses --add-origin-git NAME=COMMIT:PATH, and commands pass both
 the repository token and its paired commit token. A later same-log entry uses

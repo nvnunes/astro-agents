@@ -2393,9 +2393,15 @@ continue evaluation.
 
 ### Declaration Identity And Current Observations
 
-Every direct declaration has exactly one closed identity:
+Every newly written direct declaration has exactly one explicit closed identity.
+An omitted identity in a legacy local-directory declaration means byte-complete;
+an omitted local-file identity means SHA-256. Readers preserve that meaning and
+writers serialize it explicitly. New directory registrations default to root mode;
+reasserting an existing declaration preserves its policy. Forwarding declarations
+continue to inherit the direct producer's identity.
 
 - A local file uses `{"algorithm":"sha256"}`.
+- A root-only local directory uses `{"mode":"root"}`.
 - A local directory uses
   `{"algorithm":"directory-sha256-v1"}`.
 - A managed local directory uses
@@ -2406,7 +2412,7 @@ Every direct declaration has exactly one closed identity:
   `{"algorithm":"git-commit-sha1-v1","commit":"<40 lowercase hex>"}`.
 
 Every resource is locally accessible when a current consumer requires it.
-Files and directories produce byte-derived current observations. A Git
+Files and content-identified directories produce byte-derived observations. A Git
 repository identity selects the exact commit object and its tracked snapshot.
 Size, modification time, and change time may determine whether a cached digest
 must be recomputed, but they are never the identity being validated. If the
@@ -2414,6 +2420,19 @@ recomputed digest is unchanged, the resource is unchanged for Provenance.
 Current observations are compared with retained execution observations for
 provenance and reproduction, and with evidence-owned artifact baselines for
 path-based presentation. Validation never rewrites either.
+
+Root mode checks that the resolved root is an accessible directory. It does not
+enumerate descendants, hash payloads, or claim content identity. Its retained
+observation is exactly `{"mode":"root"}`, with no digest or synthetic checksum.
+It is valid only for directory inputs and outputs. Missing, wrong-kind, and
+unreadable roots remain failures. Root observations are never substituted for
+byte fingerprints or stored in the content-digest cache. Existing content
+algorithms, saved observations, and operation lifecycles retain their meanings.
+Evidence readers still check selected members and presentations. Supported root
+outputs retain atomic ownership: graph-known referenced members connect to their
+producer without filesystem expansion; orphan classification covers the reached
+bundle using the entry inventory. Reproduce retains its existing artifact
+comparison rules, independently of the resource observation policy.
 
 For `git-commit-sha1-v1`, `location` is only a local repository locator. It
 must be an exact worktree or bare-repository root, and the full lowercase

@@ -15,6 +15,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable, Literal
 
+from research_log_data import parse_fingerprint
+
 from .context import LogContext
 from .model import ActionError
 from .reproduction_domain import CommandOutcome, ExecutionRef
@@ -23,12 +25,12 @@ from .reproduction_execution import (
     DarwinSeatbelt,
     ReproductionControlPlaneError,
     ReproductionWorkspace,
-    _fingerprint,
     _materialize_outputs,
     _PreparationOptions,
     _prepare_execution,
     _reset_current_stopped_workspace,
     _utc_now,
+    observe_output_fingerprint,
     open_current_workspace,
     populate_current_output_workspace,
 )
@@ -170,7 +172,14 @@ def _reuse_completed_outputs(stage: _WorkStage, result: CommandResult) -> None:
         current = set(result.outputs) == set(prepared.output_paths) and all(
             not path.is_symlink()
             and path.exists()
-            and _fingerprint(path, kinds[name]).as_dict() == result.outputs[name]
+            and observe_output_fingerprint(
+                path,
+                kinds[name],
+                recorded=parse_fingerprint(
+                    result.outputs[name], name, kind=kinds[name]
+                ),
+            ).as_dict()
+            == result.outputs[name]
             for name, path in prepared.output_paths.items()
         )
     except (OSError, ValueError):

@@ -55,6 +55,7 @@ from reproduction_planning_test_support import (
     _fingerprint,
     _Fixture,
 )
+from research_log_data import Fingerprint
 from test_reproduction_canonical_records import WHEN
 from validation.engine import (
     EvaluationRequest,
@@ -126,6 +127,7 @@ class NativeExecutionTests(unittest.TestCase):
         *,
         second_output=False,
         directory_output=False,
+        root_output=False,
         uncited_second=False,
         attach=True,
         log_helper: str | None = None,
@@ -179,7 +181,9 @@ class NativeExecutionTests(unittest.TestCase):
                 [
                     fixture.item(entry, "raw", raw, origin=True),
                     {
-                        "identity": {"algorithm": "directory-sha256-v1"},
+                        "identity": {"mode": "root"}
+                        if root_output
+                        else {"algorithm": "directory-sha256-v1"},
                         "kind": "directory",
                         "location": "data/output.txt",
                         "name": "output",
@@ -208,7 +212,11 @@ class NativeExecutionTests(unittest.TestCase):
                     outputs=(
                         (
                             "data/output.txt",
-                            observe_output_fingerprint(output, "directory"),
+                            observe_output_fingerprint(
+                                output,
+                                "directory",
+                                recorded=Fingerprint("root") if root_output else None,
+                            ),
                         ),
                     ),
                 ),
@@ -292,6 +300,28 @@ class NativeExecutionTests(unittest.TestCase):
         regenerated = workspace.map_source(retained)
         self.assertEqual(regenerated.read_text(), "INPUT")
         self.assertEqual(retained.read_text(), "baseline")
+
+    def test_root_directory_observations_survive_native_execution(self):
+        fixture, work, workspace, retained = self.prepare(
+            "import argparse\nfrom pathlib import Path\n"
+            "p=argparse.ArgumentParser()\np.add_argument('--input-data')\n"
+            "p.add_argument('--output-data')\na=p.parse_args()\n"
+            "target=Path(a.output_data)\ntarget.mkdir()\n"
+            "(target/'member.txt').write_text('baseline')\n",
+            directory_output=True,
+            root_output=True,
+        )
+        result = execute_work_recipe(
+            fixture.log,
+            work.identity,
+            workspace,
+            WorkExecutionControl(
+                "native-grant", lambda: None, confinement=TestConfinement()
+            ),
+        )
+        self.assertIs(result.outcome, CommandOutcome.SUCCEEDED)
+        self.assertEqual(result.outputs["data/output.txt"], {"mode": "root"})
+        self.assertEqual((retained / "member.txt").read_text(), "baseline")
 
     def test_native_execution_rejects_source_change_after_acceptance(self):
         fixture, work, workspace, _ = self.prepare("VALUE = 1\n")

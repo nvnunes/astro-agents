@@ -443,6 +443,7 @@ def _collect_declared_argument(
     if directory:
         mechanism = (
             {
+                "root": "root",
                 "identity-files-sha256-v1": "identity-files",
                 "identity-patterns-sha256-v1": "identity-patterns",
             }.get(relationship.input_resource.identity.algorithm, "directory")
@@ -1848,7 +1849,11 @@ def _named_output_directory_collection(
     if not root.exists():
         return (
             MaterialCollection(
-                "output", "directory", target, (), root.resolve().as_posix()
+                "output",
+                "directory",
+                target,
+                (),
+                root.resolve().as_posix(),
             ),
             (relationship,),
         )
@@ -1860,6 +1865,18 @@ def _named_output_directory_collection(
         )
     resource = relationship.input_resource
     assert resource is not None
+    if resource.identity.algorithm == "root":
+        return (
+            MaterialCollection(
+                "output",
+                "directory",
+                target,
+                (),
+                root.resolve().as_posix(),
+                membership_observed=False,
+            ),
+            (relationship,),
+        )
     if resource.identity.algorithm == "identity-files-sha256-v1":
         members = tuple(
             path.resolve().as_posix() for path in identity_file_paths(resource).values()
@@ -2043,13 +2060,18 @@ def _named_directory_collection(
         )
     resource = resolved.resource
     if resource.identity.algorithm in {
+        "root",
         "identity-files-sha256-v1",
         "identity-patterns-sha256-v1",
     }:
         collection_kind = (
-            "identity-patterns"
-            if resource.identity.algorithm == "identity-patterns-sha256-v1"
-            else "identity-files"
+            "root"
+            if resource.identity.algorithm == "root"
+            else (
+                "identity-patterns"
+                if resource.identity.algorithm == "identity-patterns-sha256-v1"
+                else "identity-files"
+            )
         )
         relationship = MaterialRelationship(
             resolved.path,

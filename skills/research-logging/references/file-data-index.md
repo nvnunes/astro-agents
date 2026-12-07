@@ -56,21 +56,23 @@ A shared change routes to:
 ```text
 <skill>/scripts/log data update --path LOG --entry ENTRY NAME
   [--target PATH|COMMIT:PATH] [--boundary origin|generated]
-  [--kind file|directory] [--identity byte-complete|file:PATH|pattern:GLOB]...
+  [--kind file|directory] [--identity root|byte-complete|file:PATH|pattern:GLOB]...
   [--reproduction-comparison exact|evidence] [--acknowledge-shared] [--dry-run]
 ```
 
-Omission preserves existing properties. Identity selectors replace the selection;
-use byte-complete alone to clear a bounded directory identity. Prefer complete
-identity; bounded identities require explicit researcher intent and must cover
-the relevant consumed bytes. A shared update identifies its other consumers.
+Omission preserves existing properties. New directory declarations explicitly
+default to `root`: check accessibility and type without scanning or hashing
+descendants. Existing declarations without an identity retain byte-complete
+semantics. Use `--identity byte-complete` or file/pattern selectors when content
+identity is needed; root mode makes no content-integrity claim.
+A shared update identifies its other consumers.
 `--acknowledge-shared` acknowledges that wider scope, not a validation bypass.
 
 Locations may cross another maintained entry's exact `data` or `images`
 directory link. Do not replace such a location with its physical storage path.
 An origin location may also use a symlink within the owning Git project.
 Keep the project-relative locator even when the link points outside the project.
-The tool fingerprints the resolved material.
+The tool observes resolved material under its declared identity policy.
 If a well-formed `data.json` cannot load because an existing location crosses
 an unsupported symlink, repair the locations in one call:
 

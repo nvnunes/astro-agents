@@ -14,10 +14,9 @@ from research_log_data import (
     DataFile,
     InputResource,
     ReproductionComparison,
+    ResourceIdentity,
     build_declared_generated,
     build_git_repository_input,
-    build_identity_directory,
-    build_identity_pattern_directory,
     build_local_input,
     data_file_from_inputs,
     input_token_parts,
@@ -25,6 +24,7 @@ from research_log_data import (
     load_data_file_with_location_repairs,
     normalize_input_location,
     observe_fingerprint,
+    parse_resource_identity,
     resolve_input_token,
 )
 from validation.commands import (
@@ -89,9 +89,8 @@ class _InputDefinition:
     target: str
     origin: bool
     kind: str | None
-    identity: tuple[str, ...] | None
+    identity: ResourceIdentity
     commit: str | None
-    identity_patterns: bool = False
 
 
 def list_inputs(entry: EntryContext) -> ActionResult:
@@ -209,9 +208,6 @@ def update(entry: EntryContext, arguments: DataUpdateArguments) -> ActionResult:
                 or (existing.kind if existing.kind != "git-repository" else None),
                 identity,
                 commit,
-                any(value.startswith("pattern:") for value in arguments.identity or ())
-                if arguments.identity is not None
-                else existing.identity.algorithm == "identity-patterns-sha256-v1",
             ),
         )
         comparison = existing.comparison
@@ -532,24 +528,22 @@ def _build_item(
         )
     if definition.commit is not None:
         return _build_commit_item(entry, definition, location, kind)
-    if definition.identity:
-        return _build_identity_item(
-            entry, definition, location, kind, observed_kind=observed_kind
-        )
     if observed_kind is None:
-        return build_declared_generated(
+        candidate = build_declared_generated(
             definition.name,
             kind,
             location,
             entry_root=entry.root,
         )
-    return build_local_input(
-        definition.name,
-        kind,
-        location,
-        entry_root=entry.root,
-        origin=definition.origin,
-    )
+    else:
+        candidate = build_local_input(
+            definition.name,
+            kind,
+            location,
+            entry_root=entry.root,
+            origin=definition.origin,
+        )
+    return replace(candidate, identity=definition.identity)
 
 
 def _build_commit_item(
@@ -558,7 +552,12 @@ def _build_commit_item(
     location: str,
     kind: str,
 ) -> InputResource:
-    if not definition.origin or kind != "directory" or definition.identity:
+    if (
+        not definition.origin
+        or kind != "directory"
+        or definition.identity.algorithm
+        not in {"sha256", "directory-sha256-v1", "git-commit-sha1-v1"}
+    ):
         raise ActionError(
             "data.git.invalid",
             "--commit requires an origin Git repository without --identity",
@@ -572,60 +571,30 @@ def _build_commit_item(
     )
 
 
-def _build_identity_item(
-    entry: EntryContext,
-    definition: _InputDefinition,
-    location: str,
-    kind: str,
-    *,
-    observed_kind: str | None,
-) -> InputResource:
-    if kind != "directory":
-        raise ActionError("data.identity.invalid", "--identity requires a directory")
-    assert definition.identity is not None
-    if observed_kind is None:
-        return build_declared_generated(
-            definition.name,
-            kind,
-            location,
-            entry_root=entry.root,
-            identity=definition.identity,
-        )
-    builder = (
-        build_identity_pattern_directory
-        if definition.identity_patterns
-        or any(has_magic(selector) for selector in definition.identity)
-        else build_identity_directory
-    )
-    return builder(
-        definition.name,
-        location,
-        definition.identity,
-        entry_root=entry.root,
-        origin=definition.origin,
-    )
-
-
 def _updated_identity(
     existing: InputResource, arguments: DataUpdateArguments
-) -> tuple[str, ...] | None:
+) -> ResourceIdentity:
     if arguments.identity is not None:
+        if (arguments.kind or existing.kind) != "directory":
+            raise ActionError(
+                "data.identity.invalid", "--identity requires a directory"
+            )
         return _identity_selectors(arguments.identity)
-    if existing.identity.algorithm == "identity-files-sha256-v1":
-        return existing.identity.files
-    if existing.identity.algorithm == "identity-patterns-sha256-v1":
-        return existing.identity.patterns
-    return None
+    if arguments.kind is not None and arguments.kind != existing.kind:
+        return ResourceIdentity("root" if arguments.kind == "directory" else "sha256")
+    return existing.identity
 
 
-def _identity_selectors(values: tuple[str, ...]) -> tuple[str, ...] | None:
+def _identity_selectors(values: tuple[str, ...]) -> ResourceIdentity:
+    if values == ("root",):
+        return ResourceIdentity("root")
     if values == ("byte-complete",):
-        return None
+        return ResourceIdentity("directory-sha256-v1")
     kinds = {value.partition(":")[0] for value in values}
     if kinds not in ({"file"}, {"pattern"}):
         raise ActionError(
             "data.identity.invalid",
-            "use byte-complete alone, or file:PATH or pattern:GLOB selectors "
+            "use root or byte-complete alone, or file:PATH or pattern:GLOB selectors "
             "of one kind",
         )
     selectors = tuple(dict.fromkeys(value.partition(":")[2] for value in values))
@@ -634,7 +603,19 @@ def _identity_selectors(values: tuple[str, ...]) -> tuple[str, ...] | None:
             "data.identity.invalid",
             "identity selectors require a nonempty path or pattern",
         )
-    return selectors
+    pattern_selected = kinds == {"pattern"} or any(
+        has_magic(item) for item in selectors
+    )
+    return parse_resource_identity(
+        {
+            "algorithm": "identity-patterns-sha256-v1"
+            if pattern_selected
+            else "identity-files-sha256-v1",
+            "patterns" if pattern_selected else "files": list(selectors),
+        },
+        "identity",
+        kind="directory",
+    )
 
 
 def _updated_commit(

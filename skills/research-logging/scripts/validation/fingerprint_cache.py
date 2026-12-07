@@ -159,7 +159,7 @@ class FingerprintCache:
     def observe_resource(self, resource: InputResource) -> FingerprintObservation:
         """Observe one declaration-shaped local resource without comparing it."""
 
-        if resource.kind == "git-repository":
+        if resource.kind == "git-repository" or resource.identity.algorithm == "root":
             return observe_fingerprint(resource)
         path = Path(resource.canonical_target)
         if (

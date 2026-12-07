@@ -198,7 +198,7 @@ from .transformation import (
 )
 from .validation_cache import ValidationCache
 
-RULES_VERSION = "research-log-mechanical/markdown-evidence-12"
+RULES_VERSION = "research-log-mechanical/markdown-evidence-13"
 ENTRY_ID_RE = re.compile(r"e[0-9]+[a-z]?\Z", re.IGNORECASE)
 MAX_ENTRY_SURFACE_PATHS = 1_000_000
 
@@ -1025,6 +1025,10 @@ def _scan(
         "invocations": len(state.invocations),
         "markdown_reads": state.markdown_reads,
         "script_hashes": len(state.script_cache),
+        "directory_root_observations": sum(
+            observation.fingerprint.algorithm == "root"
+            for observation in state.input_observations.values()
+        ),
         "directory_observations": sum(
             observation.fingerprint.algorithm == "directory-sha256-v1"
             for observation in state.input_observations.values()

@@ -895,7 +895,7 @@ reproduction. The binding projection is derived wholly from `parameters` and
 - `script` is the raw-byte fingerprint of the directly executed script. It is
   retained as exact-source provenance and diagnostic context, but never by
   itself selects reproduction or clears a reproduction requirement.
-- `inputs` maps every recipe input name to its execution-time fingerprint.
+- `inputs` maps every recipe input name to its execution-time resource observation.
 - `effective_code` is either one
   `python-effective-code-sha256-v1` fingerprint or `null`. The fingerprint
   covers normalized syntax for statically reachable Python behavior from the
@@ -908,8 +908,14 @@ reproduction. The binding projection is derived wholly from `parameters` and
   local fingerprint.
   Comments, formatting, source positions, and unreachable local definitions do
   not participate.
-- `outputs` maps every recipe output identity to its execution-time
-  fingerprint.
+- `outputs` maps every recipe output identity to its execution-time observation.
+
+Directory observations may be the digest-free `{"mode":"root"}` check selected
+by their declaration. Accepted output policies carry through execution and result
+storage without replacing historical fingerprints. The mechanical specification's
+[declaration identity rules](research-log-mechanical-validator-spec.md#declaration-identity-and-current-observations)
+own root and content-observation semantics; artifact comparison retains its
+existing behavior.
 
 The runner derives one import context for the command and gives it unchanged to
 ordinary execution, verification, reproduction, and analysis. Resolution is

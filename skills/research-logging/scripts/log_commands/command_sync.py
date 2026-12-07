@@ -22,6 +22,7 @@ from research_log_data import (
     build_declared_generated,
     build_git_repository_input,
     build_local_input,
+    build_root_directory,
     data_file_from_inputs,
     data_file_read_scope,
     input_token_parts,
@@ -606,9 +607,7 @@ def _finish_command(
                     current_bucket,
                     f"{entry.id}/{cid} execution state",
                 )
-    _remove_deleted_declarations(
-        entry, current_state, data, selection, live=fresh_data
-    )
+    _remove_deleted_declarations(entry, current_state, data, selection, live=fresh_data)
     _require_output_safety(indexed, invocations, selected_invocations)
     _require_generated_boundaries(entry, prepared.before, data, arguments, invocations)
     warnings = _effective_code_warnings(entry, project, selected_invocations)
@@ -1065,15 +1064,18 @@ def _apply_local_declarations(
         _require_local_target(
             entry, name, location, kind=assertions.kind, origin=assertions.origin
         )
-        candidate = (
-            build_local_input(
+        if assertions.kind == "directory":
+            candidate = build_root_directory(
+                name, location, entry_root=entry.root, origin=assertions.origin
+            )
+        elif assertions.origin:
+            candidate = build_local_input(
                 name, assertions.kind, location, entry_root=entry.root, origin=True
             )
-            if assertions.origin
-            else build_declared_generated(
+        else:
+            candidate = build_declared_generated(
                 name, assertions.kind, location, entry_root=entry.root
             )
-        )
         _ensure_declaration(entry, items, candidate, assertions.flag)
 
 

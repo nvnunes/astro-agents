@@ -323,7 +323,9 @@ def execute_work_recipe(
     attempt = _prepare_attempt(log, identity, workspace, control, accepted_plan)
     result = _run_attempt(attempt, workspace, control)
     outputs = _observe_available_outputs(
-        result.prepared.output_paths, result.prepared.execution
+        result.prepared.output_paths,
+        result.prepared.execution,
+        result.prepared.output_identities,
     )
     result = _materialized_result(attempt, result, workspace, outputs)
     when = _utc_now()

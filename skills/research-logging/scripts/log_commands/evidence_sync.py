@@ -14,6 +14,7 @@ from research_log_data import (
     Fingerprint,
     InputResource,
     build_local_input,
+    build_root_directory,
     data_file_from_inputs,
     data_file_read_scope,
     input_token_parts,
@@ -746,8 +747,12 @@ def _candidate_data(
             name, target = assignment(raw, flag)
             location = normalize_input_location(target, entry_root=entry.root)
             require_local_target(entry, name, location, kind=kind, origin=True)
-            candidate = build_local_input(
-                name, kind, location, entry_root=entry.root, origin=True
+            candidate = (
+                build_root_directory(name, location, entry_root=entry.root, origin=True)
+                if kind == "directory"
+                else build_local_input(
+                    name, kind, location, entry_root=entry.root, origin=True
+                )
             )
             ensure_declaration(entry, items, candidate, flag, "evidence.sync")
             asserted.add(name)

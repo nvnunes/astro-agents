@@ -1282,7 +1282,11 @@ def _recover(argv: list[str], root: Path, entry: Path, context: EntryContext) ->
             raise RecoveryCandidateError("execution state changed; sync and rerun")
     print(f"pyrun recovery: {record.cid} {execution_key}")
     for key, fingerprint in sorted(observed_outputs.items()):
-        print(f"  {key}: {fingerprint.algorithm}:{fingerprint.digest}")
+        display_identity = (
+            f"{fingerprint.algorithm}:{fingerprint.digest}"
+            if fingerprint.digest else fingerprint.algorithm
+        )
+        print(f"  {key}: {display_identity}")
     if len(arguments) == 3:
         return 0
     completed_at = (

@@ -389,6 +389,7 @@ def build_evaluation_graph(
     _add_code_inputs(inputs.code_inputs, state)
     _add_rejected_commands(inputs.rejected_commands, state)
     _add_execution_bindings(inputs.execution_bindings, state)
+    _add_root_output_members(state)
     _add_producer_ambiguities(state)
     _add_execution_dependencies(state)
     return builder.build()
@@ -958,6 +959,31 @@ def _add_unresolved_bindings(state: _EvaluationGraphState) -> None:
                     {"candidate_count": len(candidates)},
                 )
             )
+
+
+def _add_root_output_members(state: _EvaluationGraphState) -> None:
+    """Link already-known evidence/consumer members of supported root outputs.
+
+    This is a graph-only prefix lookup, not discovery or observation of directory
+    contents. Unreferenced payloads remain represented by the atomic root.
+    """
+
+    materials = sorted(state.material_nodes)
+    for collection, owner, root in state.output_collections:
+        if (
+            collection.attributes.get("supported") is not True
+            or collection.attributes.get("membership_observed") is not False
+        ):
+            continue
+        prefix = root.rstrip("/") + "/"
+        index = bisect_left(materials, prefix)
+        while index < len(materials) and materials[index].startswith(prefix):
+            member = state.material_nodes[materials[index]]
+            state.builder.add_edge(
+                ResearchEdge(EdgeKind.MEMBERSHIP, collection.node_id, member.node_id)
+            )
+            state.outputs.setdefault(member.identity, []).append(owner)
+            index += 1
 
 
 def _add_producer_ambiguities(state: _EvaluationGraphState) -> None:
